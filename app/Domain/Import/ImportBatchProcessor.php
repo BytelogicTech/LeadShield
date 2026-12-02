@@ -89,13 +89,22 @@ class ImportBatchProcessor
         }
         $emailCol = (string) $emailCol;
 
+        // A key that is absent is auto-detected; a blank value means the user chose to skip it.
+        $detected = $this->reader->detectRegistrantColumns($headers);
+        $columns = [];
+        foreach (array_keys(LeadFileReader::REGISTRANT_COLUMNS) as $key) {
+            $columns[$key] = array_key_exists($key, $batch->column_mapping ?? [])
+                ? (filled($batch->column_mapping[$key]) ? (string) $batch->column_mapping[$key] : null)
+                : $detected[$key];
+        }
+
         // Count first so the UI can show real x / y (pct%) instead of 0%.
         $totalRows = $this->reader->countRows($absolute);
 
         $batch->update([
             'status' => 'processing',
             'dns_status' => 'ok',
-            'column_mapping' => array_merge($batch->column_mapping ?? [], ['email' => $emailCol]),
+            'column_mapping' => array_merge($batch->column_mapping ?? [], ['email' => $emailCol], $columns),
             'started_at' => $batch->started_at ?? now(),
             'total_rows' => $totalRows,
             'processed_rows' => 0,
@@ -113,6 +122,7 @@ class ImportBatchProcessor
 
         foreach ($rows as $rowNumber => $row) {
             $row['_email_col'] = $emailCol;
+            $row['_columns'] = $columns;
             $ctx = $pipeline->process(new LeadContext($row, (int) $rowNumber));
 
             if ($ctx->verdict === LeadVerdict::Safe) {

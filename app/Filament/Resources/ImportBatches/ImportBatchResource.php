@@ -19,6 +19,7 @@ use Filament\Actions\ViewAction;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
@@ -47,56 +48,81 @@ class ImportBatchResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema
+            ->columns(1)
             ->components([
-                FileUpload::make('upload')
-                    ->label('Lead file (CSV or XLSX)')
-                    ->disk('local')
-                    ->directory('imports/tmp')
-                    ->maxSize(65536)
-                    ->acceptedFileTypes([
-                        'text/csv',
-                        'text/plain',
-                        'application/vnd.ms-excel',
-                        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                        '.csv',
-                        '.xlsx',
-                        '.txt',
-                    ])
-                    ->required()
-                    ->storeFileNamesIn('original_filename')
-                    ->live()
-                    ->afterStateUpdated(function (mixed $state, Set $set): void {
-                        $set('email_column', self::recommendedEmailColumn($state));
-                    }),
-                Select::make('email_column')
-                    ->label('Which column has the email address?')
-                    ->helperText('Suggested from your file headers. Change this if the wrong column is selected.')
-                    ->options(fn (Get $get): array => self::emailColumnOptions($get('upload')))
-                    ->placeholder('Select email column…')
-                    ->searchable()
-                    ->required(fn (Get $get): bool => filled($get('upload')))
-                    ->visible(fn (Get $get): bool => filled($get('upload')))
-                    ->native(false)
-                    ->live(),
-                FileUpload::make('listclean')
-                    ->label('ListClean result (optional)')
-                    ->helperText('If provided, only emails marked clean are kept. Dirty emails are removed and saved under Suppressions → ListClean.')
-                    ->disk('local')
-                    ->directory('imports/tmp')
-                    ->maxSize(65536)
-                    ->acceptedFileTypes([
-                        'text/csv',
-                        'text/plain',
-                        'application/vnd.ms-excel',
-                        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                        '.csv',
-                        '.xlsx',
+                Section::make('1. Lead file')
+                    ->description('Upload the CSV or XLSX file you want cleaned.')
+                    ->columns(1)
+                    ->schema([
+                        FileUpload::make('upload')
+                            ->label('Lead file (CSV or XLSX)')
+                            ->disk('local')
+                            ->directory('imports/tmp')
+                            ->maxSize(65536)
+                            ->acceptedFileTypes([
+                                'text/csv',
+                                'text/plain',
+                                'application/vnd.ms-excel',
+                                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                                '.csv',
+                                '.xlsx',
+                                '.txt',
+                            ])
+                            ->required()
+                            ->storeFileNamesIn('original_filename')
+                            ->live()
+                            ->afterStateUpdated(function (mixed $state, Set $set): void {
+                                $set('email_column', self::recommendedEmailColumn($state));
+                                foreach (self::recommendedRegistrantColumns($state) as $key => $column) {
+                                    $set($key.'_column', $column);
+                                }
+                            }),
                     ]),
-                Select::make('lead_source_id')
-                    ->label('Lead source (optional)')
-                    ->relationship('leadSource', 'name')
-                    ->searchable()
-                    ->preload(),
+                Section::make('2. Column matching')
+                    ->description('We picked the best match for each column from your file headers. Change any of them, or clear a column to skip the rule that uses it.')
+                    ->columns(1)
+                    ->visible(fn (Get $get): bool => filled($get('upload')))
+                    ->schema([
+                        Select::make('email_column')
+                            ->label('Email address column')
+                            ->helperText('Used for validation, duplicate and suppression checks, and the keyword filter on emails.')
+                            ->options(fn (Get $get): array => self::emailColumnOptions($get('upload')))
+                            ->placeholder('Select email column…')
+                            ->searchable()
+                            ->required(fn (Get $get): bool => filled($get('upload')))
+                            ->native(false)
+                            ->live(),
+                        self::registrantColumnSelect('domain_name', 'Domain name column', 'Removes rows whose domain name contains blocked keywords.'),
+                        self::registrantColumnSelect('registrant_name', 'Registrant name column', 'Removes rows where the name is blank or contains blocked keywords.'),
+                        self::registrantColumnSelect('registrant_country', 'Registrant country column', 'Removes rows where the country is blank.'),
+                        self::registrantColumnSelect('registrant_email', 'Registrant email column', 'Removes later rows that repeat a registrant or administrative email.'),
+                        self::registrantColumnSelect('administrative_email', 'Administrative email column', 'Removes later rows that repeat a registrant or administrative email.'),
+                    ]),
+                Section::make('3. Optional')
+                    ->description('Extra checks and tracking for this upload.')
+                    ->columns(1)
+                    ->collapsible()
+                    ->schema([
+                        FileUpload::make('listclean')
+                            ->label('ListClean result')
+                            ->helperText('If provided, only emails marked clean are kept. Dirty emails are removed and saved under Suppressions → ListClean.')
+                            ->disk('local')
+                            ->directory('imports/tmp')
+                            ->maxSize(65536)
+                            ->acceptedFileTypes([
+                                'text/csv',
+                                'text/plain',
+                                'application/vnd.ms-excel',
+                                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                                '.csv',
+                                '.xlsx',
+                            ]),
+                        Select::make('lead_source_id')
+                            ->label('Lead source')
+                            ->relationship('leadSource', 'name')
+                            ->searchable()
+                            ->preload(),
+                    ]),
             ]);
     }
 
@@ -258,6 +284,61 @@ class ImportBatchResource extends Resource
             }
 
             return $options;
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    private static function registrantColumnSelect(string $key, string $label, ?string $help = null): Select
+    {
+        return Select::make($key.'_column')
+            ->label($label)
+            ->helperText($help)
+            ->placeholder('Not in file — skip this rule')
+            ->options(fn (Get $get): array => self::headerOptions($get('upload'), self::recommendedRegistrantColumns($get('upload'))[$key] ?? null))
+            ->searchable()
+            ->native(false);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function headerOptions(mixed $uploadState, ?string $recommended): array
+    {
+        $absolute = self::resolveUploadAbsolutePath($uploadState);
+        if ($absolute === null) {
+            return [];
+        }
+
+        try {
+            $options = [];
+            foreach (app(LeadFileReader::class)->headers($absolute) as $header) {
+                $name = (string) $header;
+                if ($name !== '') {
+                    $options[$name] = $name === $recommended ? "{$name} (recommended)" : $name;
+                }
+            }
+
+            return $options;
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * @return array<string, string|null>
+     */
+    public static function recommendedRegistrantColumns(mixed $uploadState): array
+    {
+        $absolute = self::resolveUploadAbsolutePath($uploadState);
+        if ($absolute === null) {
+            return [];
+        }
+
+        try {
+            $reader = app(LeadFileReader::class);
+
+            return $reader->detectRegistrantColumns($reader->headers($absolute));
         } catch (Throwable) {
             return [];
         }

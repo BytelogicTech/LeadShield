@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\ImportBatches\Pages;
 
+use App\Domain\Import\LeadFileReader;
 use App\Filament\Resources\ImportBatches\ImportBatchResource;
 use App\Jobs\ProcessImportBatchJob;
 use App\Models\ImportBatch;
@@ -34,9 +35,7 @@ class CreateImportBatch extends CreateRecord
             'original_filename' => is_array($original) ? (string) reset($original) : (string) $original,
             'storage_path' => $path,
             'listclean_path' => filled($listclean) ? (string) $listclean : null,
-            'column_mapping' => filled($data['email_column'] ?? null)
-                ? ['email' => $data['email_column']]
-                : null,
+            'column_mapping' => $this->columnMapping($data),
             'status' => 'queued',
             'total_rows' => 0,
             'processed_rows' => 0,
@@ -46,6 +45,25 @@ class CreateImportBatch extends CreateRecord
         ProcessImportBatchJob::dispatch($batch->id);
 
         return $batch;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, string|null>|null
+     */
+    private function columnMapping(array $data): ?array
+    {
+        if (! filled($data['email_column'] ?? null)) {
+            return null;
+        }
+
+        $mapping = ['email' => $data['email_column']];
+        foreach (array_keys(LeadFileReader::REGISTRANT_COLUMNS) as $key) {
+            // Present-but-null means "skip this rule"; the processor will not auto-detect it.
+            $mapping[$key] = filled($data[$key.'_column'] ?? null) ? $data[$key.'_column'] : null;
+        }
+
+        return $mapping;
     }
 
     protected function getRedirectUrl(): string

@@ -19,7 +19,7 @@ class CleaningRuleSeeder extends Seeder
     public function seedForWorkspace(int $workspaceId): void
     {
         foreach (CleaningRuleCatalog::defaults() as $rule) {
-            CleaningRule::query()->withoutGlobalScopes()->updateOrCreate(
+            CleaningRule::query()->withoutGlobalScopes()->firstOrCreate(
                 [
                     'workspace_id' => $workspaceId,
                     'key' => $rule['key'],

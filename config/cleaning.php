@@ -78,6 +78,27 @@ return [
         'Forcepoint', 'FortiMail', 'SpamTitan', 'Trustwave', 'Hornetsecurity', 'SpamExperts',
     ],
 
+    /*
+     * Case-insensitive "contains" keyword filters (from the Excel filtering formulas).
+     * A row is removed when the value contains any keyword.
+     */
+    'keyword_filters' => [
+        'email' => [
+            'qq', 'priv', 'domain', 'proton', 'protect', 'prot', '163', '126', 'dns', 'email', '@mail',
+            'name:', 'google', 'admin', 'host', 'spam', 'naver', 'tech', 'solu', 'sale', 'help', 'digi',
+            'market', 'soft', 'web', 'media', 'cloud', 'wix', 'whois', 'proxy', 'gandi', 'owner',
+            'support', 'designer', '/',
+        ],
+        'domain_name' => [
+            'domain', 'digital', 'media', 'solu', 'tech', 'soft', 'info', 'marketing', 'privacy',
+            'host', 'designer', 'develop', 'user',
+        ],
+        'registrant_name' => [
+            'domain', 'digital', 'media', 'solu', 'tech', 'soft', 'info', 'marketing', 'privacy',
+            'host', 'designer', 'develop', 'user',
+        ],
+    ],
+
     'email_regex' => '/^(?=.{6,254}$)(?=.{1,64}@)[a-z0-9](?:[a-z0-9._%+\'-]*[a-z0-9])?@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/',
 
 ];

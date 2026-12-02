@@ -148,6 +148,60 @@ class LeadFileReader
     }
 
     /**
+     * Mappable WHOIS-style columns and the header words that identify each one.
+     *
+     * @var array<string, list<list<string>>>
+     */
+    public const REGISTRANT_COLUMNS = [
+        'domain_name' => [['domain', 'name']],
+        'registrant_name' => [['registrant', 'name']],
+        'registrant_country' => [['registrant', 'country']],
+        'registrant_email' => [['registrant', 'email']],
+        'administrative_email' => [['administrative', 'email'], ['admin', 'email']],
+    ];
+
+    /**
+     * Best-matching header for each registrant column (null when nothing fits).
+     *
+     * @param  list<string>  $headers
+     * @return array<string, string|null>
+     */
+    public function detectRegistrantColumns(array $headers): array
+    {
+        $result = [];
+        foreach (self::REGISTRANT_COLUMNS as $key => $wordSets) {
+            $best = null;
+            $bestScore = 0;
+
+            foreach ($headers as $header) {
+                $normalised = trim((string) preg_replace('/[^a-z0-9]+/', '_', strtolower((string) $header)), '_');
+                $parts = explode('_', $normalised);
+                $score = 0;
+
+                if ($normalised === $key) {
+                    $score = 1000;
+                } else {
+                    foreach ($wordSets as $words) {
+                        if (array_diff($words, $parts) === []) {
+                            // Fewer extra words in the header = closer match.
+                            $score = max($score, 500 - count($parts));
+                        }
+                    }
+                }
+
+                if ($score > $bestScore) {
+                    $bestScore = $score;
+                    $best = (string) $header;
+                }
+            }
+
+            $result[$key] = $best;
+        }
+
+        return $result;
+    }
+
+    /**
      * @param  list<string>  $headers
      * @param  list<array<string, mixed>>  $sampleRows
      */

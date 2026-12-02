@@ -13,6 +13,16 @@ class ManageCleaningRules extends ManageRecords
 {
     protected static string $resource = CleaningRuleResource::class;
 
+    public function mount(): void
+    {
+        parent::mount();
+
+        // Adds rules introduced after this workspace was first seeded; existing toggles are untouched.
+        if (CleaningRule::query()->count() > 0) {
+            app(CleaningRuleSeeder::class)->seedForWorkspace((int) auth()->user()->workspace_id);
+        }
+    }
+
     public function getHeading(): string
     {
         return 'Cleaning Rules ('.number_format(CleaningRule::query()->count()).')';

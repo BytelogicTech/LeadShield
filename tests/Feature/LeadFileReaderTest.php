@@ -49,3 +49,17 @@ it('builds Filament email column options from a stored upload path', function ()
         ->and(ImportBatchResource::recommendedEmailColumn($relative))
         ->toBe('registrant_email');
 });
+
+it('detects the best registrant and administrative columns from headers', function () {
+    $detected = app(LeadFileReader::class)->detectRegistrantColumns([
+        'Domain Name', 'Registrant Organization', 'Registrant Name', 'registrant_country', 'Registrant Email', 'admin_email',
+    ]);
+
+    expect($detected)->toBe([
+        'domain_name' => 'Domain Name',
+        'registrant_name' => 'Registrant Name',
+        'registrant_country' => 'registrant_country',
+        'registrant_email' => 'Registrant Email',
+        'administrative_email' => 'admin_email',
+    ]);
+});

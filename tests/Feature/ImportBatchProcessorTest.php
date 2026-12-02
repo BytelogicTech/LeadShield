@@ -101,3 +101,90 @@ it('respects the mapped email column when multiple email columns exist', functio
     $lead = BatchLead::query()->where('import_batch_id', $batch->id)->first();
     expect($lead?->verdict)->toBe(LeadVerdict::Safe);
 });
+
+it('removes blank registrant name/country rows and rows repeating a registrant or admin email', function () {
+    $relative = 'imports/tmp/whois.csv';
+    Storage::disk('local')->put($relative, implode("\n", [
+        'Registrant Name,Registrant Country,Registrant Email,Administrative Email',
+        'Ada,US,ada@gmail.com,boss@gmail.com',
+        ',US,noname@gmail.com,x@gmail.com',
+        'Bob,,nocountry@gmail.com,y@gmail.com',
+        'Cy,US,cy@gmail.com,CY@gmail.com',
+        'Dee,US,dee@gmail.com,boss@gmail.com',
+        'Eve,US,eve@gmail.com,eve@gmail.com',
+        'Fay,US,cy@gmail.com,fay@gmail.com',
+    ])."\n");
+
+    $batch = ImportBatch::query()->withoutGlobalScopes()->create([
+        'workspace_id' => $this->workspace->id,
+        'user_id' => $this->user->id,
+        'original_filename' => 'whois.csv',
+        'storage_path' => $relative,
+        'column_mapping' => ['email' => 'Registrant Email'],
+        'status' => 'queued',
+        'total_rows' => 0,
+        'processed_rows' => 0,
+    ]);
+
+    app(ImportBatchProcessor::class)->process($batch->fresh());
+
+    $codes = BatchLead::query()->where('import_batch_id', $batch->id)->orderBy('row_number')->get()
+        ->map(fn (BatchLead $lead): string => $lead->verdict === LeadVerdict::Safe ? 'safe' : $lead->reasons[0]['code'])
+        ->all();
+
+    expect($codes)->toBe(['safe', 'registrant_name_blank', 'registrant_country_blank', 'safe', 'duplicate_contact_email', 'safe', 'duplicate'])
+        ->and(data_get($batch->fresh()->column_mapping, 'registrant_country'))->toBe('Registrant Country');
+});
+
+it('skips the registrant rules for columns the user chose not to map', function () {
+    $relative = 'imports/tmp/skip.csv';
+    Storage::disk('local')->put($relative, implode("\n", [
+        'Registrant Name,Registrant Country,Email',
+        ',,ada@gmail.com',
+    ])."\n");
+
+    $batch = ImportBatch::query()->withoutGlobalScopes()->create([
+        'workspace_id' => $this->workspace->id,
+        'user_id' => $this->user->id,
+        'original_filename' => 'skip.csv',
+        'storage_path' => $relative,
+        'column_mapping' => ['email' => 'Email', 'registrant_name' => null, 'registrant_country' => null],
+        'status' => 'queued',
+        'total_rows' => 0,
+        'processed_rows' => 0,
+    ]);
+
+    app(ImportBatchProcessor::class)->process($batch->fresh());
+
+    expect(BatchLead::query()->where('import_batch_id', $batch->id)->first()?->verdict)->toBe(LeadVerdict::Safe);
+});
+
+it('removes rows matching the email, domain name and name keyword filters', function () {
+    $relative = 'imports/tmp/keywords.csv';
+    Storage::disk('local')->put($relative, implode("\n", [
+        'Domain Name,Registrant Name,Registrant Email',
+        'acme.com,Ada Lovelace,ada@gmail.com',
+        'acme.com,Ada Lovelace,whoisguard@gmail.com',
+        'techworld.com,Ada Lovelace,bob@gmail.com',
+        'acme.com,Domain Admin,cy@gmail.com',
+    ])."\n");
+
+    $batch = ImportBatch::query()->withoutGlobalScopes()->create([
+        'workspace_id' => $this->workspace->id,
+        'user_id' => $this->user->id,
+        'original_filename' => 'keywords.csv',
+        'storage_path' => $relative,
+        'column_mapping' => ['email' => 'Registrant Email'],
+        'status' => 'queued',
+        'total_rows' => 0,
+        'processed_rows' => 0,
+    ]);
+
+    app(ImportBatchProcessor::class)->process($batch->fresh());
+
+    $codes = BatchLead::query()->where('import_batch_id', $batch->id)->orderBy('row_number')->get()
+        ->map(fn (BatchLead $lead): string => $lead->verdict === LeadVerdict::Safe ? 'safe' : $lead->reasons[0]['code'])
+        ->all();
+
+    expect($codes)->toBe(['safe', 'email_keyword', 'domain_keyword', 'name_keyword']);
+});

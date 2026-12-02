@@ -2,13 +2,16 @@
 
 namespace App\Domain\Cleaning;
 
+use App\Domain\Cleaning\Stages\ContactEmailDuplicateStage;
 use App\Domain\Cleaning\Stages\DisposableStage;
 use App\Domain\Cleaning\Stages\DomainIntelStage;
 use App\Domain\Cleaning\Stages\GeneratedAddressStage;
 use App\Domain\Cleaning\Stages\InFileDuplicateStage;
+use App\Domain\Cleaning\Stages\KeywordFilterStage;
 use App\Domain\Cleaning\Stages\ListCleanStage;
 use App\Domain\Cleaning\Stages\NormaliseStage;
 use App\Domain\Cleaning\Stages\PerCompanyCapStage;
+use App\Domain\Cleaning\Stages\RequiredFieldStage;
 use App\Domain\Cleaning\Stages\RoleAddressStage;
 use App\Domain\Cleaning\Stages\SecureGatewayStage;
 use App\Domain\Cleaning\Stages\SuppressionStage;
@@ -24,6 +27,8 @@ class CleaningPipeline
     private InFileDuplicateStage $duplicates;
 
     private PerCompanyCapStage $companyCap;
+
+    private ContactEmailDuplicateStage $contactDuplicates;
 
     /** @var list<CleaningStage> */
     private array $stages;
@@ -62,12 +67,19 @@ class CleaningPipeline
             maxPerCompanyDomain: is_numeric($capMax) ? (int) $capMax : null,
         );
         $normaliser = new EmailNormaliser;
+        $this->contactDuplicates = new ContactEmailDuplicateStage($normaliser);
         $listCleanReader = new ListCleanReader($normaliser);
 
         $this->stages = [
             new NormaliseStage($normaliser),
+            new RequiredFieldStage('registrant_name_required', 'registrant_name', 'registrant_name_blank', 'Registrant name is blank'),
+            new RequiredFieldStage('registrant_country_required', 'registrant_country', 'registrant_country_blank', 'Registrant country is blank'),
+            new KeywordFilterStage('email_keyword_filter', 'email', 'email_keyword', 'Email', config('cleaning.keyword_filters.email', [])),
+            new KeywordFilterStage('domain_keyword_filter', 'domain_name', 'domain_keyword', 'Domain name', config('cleaning.keyword_filters.domain_name', [])),
+            new KeywordFilterStage('name_keyword_filter', 'registrant_name', 'name_keyword', 'Name', config('cleaning.keyword_filters.registrant_name', [])),
             new SyntaxStage,
             $this->duplicates,
+            $this->contactDuplicates,
             new RoleAddressStage($normaliser),
             new TypoDomainStage,
             new DisposableStage,
@@ -94,6 +106,7 @@ class CleaningPipeline
     public function resetBatchState(): void
     {
         $this->duplicates->reset();
+        $this->contactDuplicates->reset();
         $this->companyCap->reset();
     }
 
@@ -134,8 +147,14 @@ class CleaningPipeline
     public static function reasonCodes(): array
     {
         return [
+            'registrant_name_blank',
+            'registrant_country_blank',
+            'email_keyword',
+            'domain_keyword',
+            'name_keyword',
             'invalid_format',
             'duplicate',
+            'duplicate_contact_email',
             'role_address',
             'typo_domain',
             'disposable',

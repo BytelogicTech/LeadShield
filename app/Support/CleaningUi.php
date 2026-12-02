@@ -11,8 +11,14 @@ class CleaningUi
 {
     /** @var array<string, string> */
     public const REASON_LABELS = [
+        'registrant_name_blank' => 'Registrant name is blank',
+        'registrant_country_blank' => 'Registrant country is blank',
+        'email_keyword' => 'Email contains blocked keyword',
+        'domain_keyword' => 'Domain name contains blocked keyword',
+        'name_keyword' => 'Name contains blocked keyword',
         'invalid_format' => 'Invalid email format',
         'duplicate' => 'Duplicate in file',
+        'duplicate_contact_email' => 'Duplicate registrant / admin email',
         'role_address' => 'Role address (info@, sales@...)',
         'typo_domain' => 'Typo in domain',
         'disposable' => 'Disposable / fake domain',
@@ -32,8 +38,14 @@ class CleaningUi
 
     /** @var list<string> */
     public const REMOVAL_REASON_CODES = [
+        'registrant_name_blank',
+        'registrant_country_blank',
+        'email_keyword',
+        'domain_keyword',
+        'name_keyword',
         'invalid_format',
         'duplicate',
+        'duplicate_contact_email',
         'role_address',
         'typo_domain',
         'disposable',

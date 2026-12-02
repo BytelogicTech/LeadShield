@@ -14,8 +14,8 @@ use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Table;
 
 class CleaningRuleResource extends Resource
@@ -64,7 +64,10 @@ class CleaningRuleResource extends Resource
                     ->searchable()
                     ->sortable()
                     ->wrap(),
-                IconColumn::make('enabled')->boolean(),
+                ToggleColumn::make('enabled')
+                    ->label('On / off')
+                    ->disabled(fn (CleaningRule $record): bool => $record->key === 'normalise')
+                    ->sortable(),
                 TextColumn::make('params')
                     ->label('Params')
                     ->formatStateUsing(function ($state): string {
@@ -80,7 +83,8 @@ class CleaningRuleResource extends Resource
                 TextColumn::make('updated_at')->dateTime()->sortable(),
             ])
             ->defaultSort('key')
-            ->paginated([10, 25, 50])
+            ->paginated([10, 25, 50, 'all'])
+            ->defaultPaginationPageOption('all')
             ->recordActions([
                 EditAction::make(),
             ]);
