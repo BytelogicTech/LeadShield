@@ -4,7 +4,9 @@ namespace App\Domain\Import;
 
 use App\Domain\Cleaning\CleaningPipeline;
 use App\Domain\Cleaning\LeadContext;
+use App\Domain\Dns\DnsPrefetcher;
 use App\Domain\Dns\DnsResolver;
+use App\Domain\Dns\DomainCollectingResolver;
 use App\Domain\Suppression\SuppressionWriter;
 use App\Enums\LeadVerdict;
 use App\Enums\SuppressionReason;
@@ -112,6 +114,8 @@ class ImportBatchProcessor
 
         BatchLead::query()->where('import_batch_id', $batch->id)->delete();
 
+        $this->prefetchDomains($batch, $absolute, $emailCol, $columns, $totalRows);
+
         $counts = array_fill_keys(CleaningPipeline::reasonCodes(), 0);
         $processed = 0;
         $chunk = [];
@@ -200,6 +204,58 @@ class ImportBatchProcessor
                 'totals' => $totals,
             ],
         ]);
+    }
+
+    /**
+     * Bulk pre-pass: apply every cheap rule (blanks, keywords, duplicates, ...) without DNS,
+     * then resolve the domains of the surviving rows in parallel. The main pass then
+     * only reads cached DNS results.
+     *
+     * @param  array<string, string|null>  $columns
+     */
+    private function prefetchDomains(ImportBatch $batch, string $absolute, string $emailCol, array $columns, int $totalRows): void
+    {
+        $collector = new DomainCollectingResolver;
+        $pipeline = new CleaningPipeline((int) $batch->workspace_id, $collector);
+        $pipeline->resetBatchState();
+
+        $this->setPhase($batch, 'Removing duplicates & blanks…', 3);
+
+        $scanned = 0;
+        [, $rows] = $this->reader->stream($absolute);
+        foreach ($rows as $rowNumber => $row) {
+            $row['_email_col'] = $emailCol;
+            $row['_columns'] = $columns;
+            $pipeline->process(new LeadContext($row, (int) $rowNumber));
+
+            if ((++$scanned % 5000) === 0) {
+                $this->setPhase($batch, 'Removing duplicates & blanks… '.number_format($scanned).' / '.number_format($totalRows), 3);
+            }
+        }
+
+        $prefetcher = new DnsPrefetcher;
+        $todo = $prefetcher->uncached($collector->domains());
+        if ($todo === []) {
+            return;
+        }
+
+        $prefetcher->prefetch(
+            $todo,
+            'imports/'.$batch->id.'/dns',
+            (int) config('leadshield.dns.parallel_workers', 12),
+            function (int $done, int $total) use ($batch): void {
+                $this->setPhase(
+                    $batch,
+                    'Checking domains… '.number_format($done).' / '.number_format($total),
+                    5 + (int) floor(($done / max(1, $total)) * 90),
+                );
+            },
+        );
+    }
+
+    private function setPhase(ImportBatch $batch, string $phase, int $percent): void
+    {
+        $batch->update(['stats' => ['phase' => $phase, 'phase_percent' => $percent]]);
     }
 
     /**

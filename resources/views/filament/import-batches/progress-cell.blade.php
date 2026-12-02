@@ -11,6 +11,9 @@
     } elseif ($record->status === 'processing' && ! $hasTotal) {
         $title = 'Counting rows…';
         $bar = 8;
+    } elseif ($record->status === 'processing' && $done === 0 && filled(data_get($record->stats, 'phase'))) {
+        $title = data_get($record->stats, 'phase');
+        $bar = max(3, (int) data_get($record->stats, 'phase_percent', 3));
     } elseif (in_array($record->status, ['queued', 'processing'], true)) {
         $title = number_format($done).' / '.number_format($total).' ('.$pct.'%)';
         $bar = max(2, $pct);
